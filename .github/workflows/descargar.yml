@@ -1,0 +1,44 @@
+name: descargar
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 */6 * * *"
+concurrency: descargar
+permissions:
+  contents: write
+jobs:
+  bajar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y poppler-utils tesseract-ocr tesseract-ocr-spa
+      - run: pip install requests
+      - run: python ci.py ${{ matrix.shard }} 4 310
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: out-${{ matrix.shard }}
+          path: out/
+          if-no-files-found: ignore
+  guardar:
+    needs: bajar
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: art
+      - run: |
+          mkdir -p out/textos
+          for d in art/*/; do
+            cp -n "$d"textos/* out/textos/ 2>/dev/null || true
+            for m in "$d"meta_*.csv; do [ -f "$m" ] && cat "$m" >> "out/$(basename "$m" .csv)_$GITHUB_RUN_ID.csv"; done
+          done
+          git config user.name "actions"; git config user.email "actions@users.noreply.github.com"
+          git add out && git commit -m "Datos: corrida $GITHUB_RUN_ID" && git push || echo "sin cambios"
