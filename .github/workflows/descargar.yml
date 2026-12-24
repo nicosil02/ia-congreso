@@ -1,6 +1,10 @@
 name: descargar
 on:
   workflow_dispatch:
+    inputs:
+      minutos:
+        description: Minutos de descarga
+        default: "310"
   schedule:
     - cron: "17 */6 * * *"
 concurrency: descargar
@@ -18,7 +22,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y poppler-utils tesseract-ocr tesseract-ocr-spa
       - run: pip install requests
-      - run: python ci.py ${{ matrix.shard }} 4 310
+      - run: python ci.py ${{ matrix.shard }} 4 ${{ inputs.minutos || 310 }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -38,7 +42,10 @@ jobs:
           mkdir -p out/textos
           for d in art/*/; do
             cp -n "$d"textos/* out/textos/ 2>/dev/null || true
-            for m in "$d"meta_*.csv; do [ -f "$m" ] && cat "$m" >> "out/$(basename "$m" .csv)_$GITHUB_RUN_ID.csv"; done
+            for m in "$d"meta_[0-9].csv; do [ -f "$m" ] && cat "$m" >> "out/$(basename "$m" .csv)_$GITHUB_RUN_ID.csv"; done
           done
           git config user.name "actions"; git config user.email "actions@users.noreply.github.com"
-          git add out && git commit -m "Datos: corrida $GITHUB_RUN_ID" && git push || echo "sin cambios"
+          git add out
+          if git diff --cached --quiet; then echo "sin cambios"; exit 0; fi
+          git commit -q -m "Datos: corrida $GITHUB_RUN_ID"
+          git pull --rebase -q && git push

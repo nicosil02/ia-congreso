@@ -4,14 +4,26 @@ de motivos. Guarda out/textos/<id>.txt.gz y out/meta_<shard>.csv.
 
     python ci.py <shard> <n_shards> <minutos>
 """
-import csv, gzip, subprocess, sys, tempfile, time, zlib
+import csv, gzip, hashlib, os, subprocess, sys, tempfile, time, zlib
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 import recolectar as R
 from secciones import partes
 
+os.environ["OMP_THREAD_LIMIT"] = "1"  # un hilo por tesseract: ya corren varios a la vez
 OUT = Path("out"); TXT = OUT / "textos"
 PAGINAS = 12
+PRIMERO = {"2024-S1", "2024-S2", "2025-S1", "2025-S2", "2026-S1"}  # los que necesita el ensayo
+
+
+def en_orden(pend):
+    """Orden al azar (fijo) dentro de cada semestre y parejo entre semestres, asi lo bajado
+    hasta cualquier momento es una muestra. Van primero los semestres de PRIMERO."""
+    por_sem = {}
+    for f in sorted(pend, key=lambda f: hashlib.md5(f"{f['periodo']}_{f['pley_num']}".encode()).digest()):
+        por_sem.setdefault(R.semestre(f["fecha"]), []).append(f)
+    return [f for _, _, f in sorted(((s not in PRIMERO, i, f) for s, g in por_sem.items() for i, f in enumerate(g)),
+                                    key=lambda x: x[:2])]
 
 
 def ocr(pdf):
@@ -58,6 +70,7 @@ def main():
     filas += [{"periodo": 2016, "pley_num": n_, "fecha": f} for n_, f in csv.reader(open("listas/lista_2016.csv", encoding="utf-8"))]
     pend = [f for f in filas if f"{f['periodo']}_{f['pley_num']}" not in hechos
             and zlib.crc32(f"{f['periodo']}_{f['pley_num']}".encode()) % n == shard]
+    pend = en_orden(pend)
     print(f"shard {shard}: {len(pend)} pendientes", flush=True)
     meta = OUT / f"meta_{shard}.csv"
     nuevo = not meta.exists()
@@ -68,6 +81,7 @@ def main():
     def tarea(f):
         if time.time() > fin:
             return f, None, ""
+        time.sleep(R.PAUSA)
         try:
             return (f, *(R.bajar_2016 if f["periodo"] == 2016 else R.bajar_2021)(f))
         except Exception as e:
